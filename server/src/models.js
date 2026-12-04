@@ -1,14 +1,15 @@
 import mongoose from "mongoose"; import crypto from "node:crypto";
 const { Schema, model } = mongoose;
+const Field = new Schema({ label: String, type: { type: String, default: "text" }, required: Boolean, options: [String], save: Boolean, formula: String }, { suppressReservedKeysWarning: true }); // own schema so the option really applies to the nested "save" flag
 const Step = new Schema({ no: Number, name: String, doer: String, tatTime: String, tatField: String, tatValue: Number, tatUnit: String,
-  startFrom: String, planNext: Boolean, fields: [{ label: String, type: { type: String, default: "text" }, required: Boolean, options: [String], save: Boolean, formula: String }], checklist: [String], jumps: [{ field: String, op: String, value: String, goto: String, startFlow: String }] });
+  startFrom: String, planNext: Boolean, fields: [Field], checklist: [String], jumps: [{ field: String, op: String, value: String, goto: String, startFlow: String }] }, { suppressReservedKeysWarning: true });
 const FlowS = new Schema({ org: Schema.Types.ObjectId, name: String, code: String, itemName: { type: String, default: "Item" },
   status: { type: String, default: "live" }, version: { type: Number, default: 1 }, steps: [Step], schedule: Object, countsInScores: { type: Boolean, default: true }, onEndFlow: String, defaults: Object, dedupeField: String, fieldMap: [{ from: String, to: String }], titleFormat: String, business: String, parent: Schema.Types.ObjectId, useGlobalHolidays: { type: Boolean, default: true }, extraHolidays: [String], versions: [{ no: Number, steps: [Step] }], webhookSecret: { type: String, default: () => crypto.randomBytes(12).toString("hex") } }, { timestamps: true });
 FlowS.index({ org: 1, code: 1 }, { unique: true }); FlowS.index({ org: 1, name: 1 }, { unique: true });
 export const Flow = model("Flow", FlowS);
 const ItemS = new Schema({ org: Schema.Types.ObjectId, code: String, flow: { type: Schema.Types.ObjectId, ref: "Flow" }, version: Number,
   title: String, data: Object, status: { type: String, default: "open" }, uniqueKey: String, startedBy: String, deletedAt: Date, prevStatus: String, nextEvent: { type: Number, default: 1 },
-  history: [{ code: String, type: String, who: String, note: String, at: { type: Date, default: Date.now } }] }, { timestamps: true });
+  history: [{ code: String, type: { type: String }, who: String, note: String, at: { type: Date, default: Date.now } }] }, { timestamps: true });
 ItemS.index({ org: 1, code: 1 }, { unique: true });
 ItemS.index({ flow: 1, uniqueKey: 1 }, { unique: true, partialFilterExpression: { uniqueKey: { $type: "string" } } });
 export const Item = model("Item", ItemS);
