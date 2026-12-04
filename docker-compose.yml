@@ -1,0 +1,29 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo-data:/data/db]
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MONGO_URL: mongodb://mongo:27017/mysoul_fms
+    depends_on: [mongo]
+    ports: ["${PORT:-5000}:5000"]
+    volumes: [uploads:/data/uploads]
+  backup:            # a database + files backup every night, kept for 14 days, in ./backups
+    image: mongo:7
+    restart: unless-stopped
+    depends_on: [mongo]
+    volumes: [./backups:/backups, "uploads:/data/uploads:ro"]
+    entrypoint: ["/bin/sh", "-c"]
+    command: ['while true; do d=$$(date +%F); mongodump --uri=mongodb://mongo:27017/mysoul_fms --archive=/backups/fms-$$d.gz --gzip && tar czf /backups/uploads-$$d.tgz -C /data uploads && find /backups -name "*-20*" -mtime +14 -delete; sleep 86400; done']
+  https:             # optional: automatic HTTPS.  docker compose --profile https up -d   (set DOMAIN in .env)
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: [DOMAIN]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile, caddy-data:/data]
+volumes: { mongo-data: {}, uploads: {}, caddy-data: {} }

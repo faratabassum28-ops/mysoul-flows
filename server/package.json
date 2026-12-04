@@ -1,0 +1,22 @@
+{
+ "name": "fms-server",
+ "type": "module",
+ "scripts": {
+  "dev": "node --watch src/index.js",
+  "test": "node --test src/tat.test.js src/score.test.js src/settings.test.js src/security.test.js src/calc.test.js src/templates.test.js src/otp.test.js src/lang.test.js",
+  "seed": "node src/seed.js",
+  "test:isolation": "node --test src/isolation.test.js",
+  "start": "node src/index.js"
+ },
+ "dependencies": {
+  "cors": "^2.8.5",
+  "express": "^4.19.2",
+  "mongoose": "^8.5.0"
+ },
+ "devDependencies": {
+  "mongodb-memory-server": "^10.0.0"
+ },
+ "optionalDependencies": {
+  "@sentry/node": "^8.0.0"
+ }
+}

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: mysoul-flows-api
+    runtime: node
+    rootDir: server
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: MONGO_URL
+        sync: false
+      - key: SECRET
+        generateValue: true
