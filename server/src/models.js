@@ -1,7 +1,7 @@
 import mongoose from "mongoose"; import crypto from "node:crypto";
 const { Schema, model } = mongoose;
 const Step = new Schema({ no: Number, name: String, doer: String, tatTime: String, tatField: String, tatValue: Number, tatUnit: String,
-  startFrom: String, planNext: Boolean, fields: [{ label: String, type: { type: String, default: "text" }, required: Boolean, options: [String], save: Boolean, formula: String }], checklist: [String], jumps: [{ field: String, op: String, value: String, goto: String, startFlow: String }] });
+  startFrom: String, planNext: Boolean, fields: [{ label: String, type: { type: String, default: "text" }, required: Boolean, options: [String], save: Boolean, formula: String }], checklist: [String], jumps: [{ field: String, op: String, value: String, goto: String, startFlow: String }] }, { suppressReservedKeysWarning: true });
 const FlowS = new Schema({ org: Schema.Types.ObjectId, name: String, code: String, itemName: { type: String, default: "Item" },
   status: { type: String, default: "live" }, version: { type: Number, default: 1 }, steps: [Step], schedule: Object, countsInScores: { type: Boolean, default: true }, onEndFlow: String, defaults: Object, dedupeField: String, fieldMap: [{ from: String, to: String }], titleFormat: String, business: String, parent: Schema.Types.ObjectId, useGlobalHolidays: { type: Boolean, default: true }, extraHolidays: [String], versions: [{ no: Number, steps: [Step] }], webhookSecret: { type: String, default: () => crypto.randomBytes(12).toString("hex") } }, { timestamps: true });
 FlowS.index({ org: 1, code: 1 }, { unique: true }); FlowS.index({ org: 1, name: 1 }, { unique: true });
