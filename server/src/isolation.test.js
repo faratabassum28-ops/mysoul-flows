@@ -29,7 +29,8 @@ test("Beta cannot change anything of Alpha's", async () => {
   assert.equal((await call(`/flows/${A.flow._id}/edit`, { name: "Hacked", steps }, B.tok)).status, 400);
   assert.equal((await call(`/tasks/${A.task._id}/done`, { answers: {} }, B.tok)).status, 400);
   assert.equal((await call(`/tasks/${A.task._id}/reassign`, { to: "Bob", reason: "x" }, B.tok)).status, 400);
-  assert.equal((await call(`/items/${A.item.code}/delete`, {}, B.tok)).status, 400);
+  const a2 = await call(`/flows/${A.flow._id}/items`, { title: "Alpha second order" }, A.tok); assert.equal(a2.status, 200); // a code only Alpha has (both companies own OR-00001)
+  assert.equal((await call(`/items/${a2.body.code}/delete`, {}, B.tok)).status, 400);
   assert.equal((await call(`/members/${A.me._id}/password`, { password: "hacked12345" }, B.tok)).status, 400); });
 test("Beta's numbers and exports never include Alpha's", async () => {
   const s = (await call("/stats?range=week", null, B.tok)).body; assert.equal(s.totals.planned, 1);
