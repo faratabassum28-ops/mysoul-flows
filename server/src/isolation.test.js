@@ -33,8 +33,8 @@ test("Beta cannot change anything of Alpha's", async () => {
   assert.equal((await call(`/items/${a2.body.code}/delete`, {}, B.tok)).status, 400);
   assert.equal((await call(`/members/${A.me._id}/password`, { password: "hacked12345" }, B.tok)).status, 400); });
 test("Beta's numbers and exports never include Alpha's", async () => {
-  const s = (await call("/stats?range=week", null, B.tok)).body; assert.equal(s.totals.planned, 1);
-  const csv = await (await fetch(base + "/export/tasks.csv?range=week", { headers: { Authorization: "Bearer " + B.tok } })).text(); assert.ok(csv.includes("Beta Co order")); assert.ok(!csv.includes("Alpha Co order")); });
+  const s = (await call("/stats?range=custom&from=2020-01-01&to=2100-01-01", null, B.tok)).body; assert.equal(s.totals.planned, 1);
+  const csv = await (await fetch(base + "/export/tasks.csv?range=custom&from=2020-01-01&to=2100-01-01", { headers: { Authorization: "Bearer " + B.tok } })).text(); assert.ok(csv.includes("Beta Co order")); assert.ok(!csv.includes("Alpha Co order")); });
 test("Beta cannot open Alpha's files, and a webhook needs the right company and secret", async () => {
   const f = await call("/files", { name: "p.png", type: "image/png", data: "data:image/png;base64,iVBORw0KGgo=" }, A.tok); assert.equal(f.status, 200);
   assert.equal((await call(`/files/${f.body.id}/link`, null, B.tok)).status, 400); assert.equal((await call(`/files/${f.body.id}/link`, null, A.tok)).status, 200);
@@ -43,3 +43,4 @@ test("Beta cannot open Alpha's files, and a webhook needs the right company and 
 test("Alpha's data is untouched after all of that", async () => {
   assert.equal((await call("/search?q=OR-00001", null, A.tok)).body.title, "Alpha Co order"); assert.equal((await call("/tasks", null, A.tok)).body[0].status, "open");
   assert.equal((await call("/flows", null, A.tok)).body[0].name, "Orders"); });
+
