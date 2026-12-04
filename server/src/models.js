@@ -8,7 +8,7 @@ FlowS.index({ org: 1, code: 1 }, { unique: true }); FlowS.index({ org: 1, name: 
 export const Flow = model("Flow", FlowS);
 const ItemS = new Schema({ org: Schema.Types.ObjectId, code: String, flow: { type: Schema.Types.ObjectId, ref: "Flow" }, version: Number,
   title: String, data: Object, status: { type: String, default: "open" }, uniqueKey: String, startedBy: String, deletedAt: Date, prevStatus: String, nextEvent: { type: Number, default: 1 },
-  history: [{ code: String, type: String, who: String, note: String, at: { type: Date, default: Date.now } }] }, { timestamps: true });
+  history: [{ code: String, type: { type: String }, who: String, note: String, at: { type: Date, default: Date.now } }] }, { timestamps: true });
 ItemS.index({ org: 1, code: 1 }, { unique: true });
 ItemS.index({ flow: 1, uniqueKey: 1 }, { unique: true, partialFilterExpression: { uniqueKey: { $type: "string" } } });
 export const Item = model("Item", ItemS);
