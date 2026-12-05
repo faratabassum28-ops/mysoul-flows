@@ -35,25 +35,32 @@ export default function App() {
     <main>{tab === "tasks" && <Tasks user={user} say={say} />}{tab === "team" && <Team say={say} />}{tab === "alerts" && <Alerts onRead={() => setUnread(0)} />}{tab === "score" && <MyScore />}{tab === "settings" && <Settings say={say} />}{tab === "home" && <Dash />}{tab === "board" && <Board />}{tab === "flows" && <Flows say={say} />}</main>
     {askS && <AskModal s={askS} set={setAskS} />}{toast && <div className="toast" role="status">{toast}</div>}</div>;
 }
+const COLS = [["late", "Late", "❌"], ["soon", "Due soon", "⏰"], ["ok", "Coming up", "✅"]];
 function Tasks({ user, say }) { const me = user.name;
   const [list, setList] = useState([]), [open, setOpen] = useState(null), [ans, setAns] = useState({}), [ticks, setTicks] = useState([]);
   const [plan, setPlan] = useState({}), [people, setPeople] = useState([]), [last, setLast] = useState(null), load = () => api("/tasks").then(setList);
-  const reassign = async t => { const v = await window.ask({ title: "Give this task to someone else", ok: "Give task", fields: [{ key: "to", label: "Who should do it", options: people.filter(p => p !== user.name) }, { key: "reason", label: "Why", placeholder: "On leave today" }] }); if (!v || !v.to) return; const { to, reason } = v; try { await api(`/tasks/${t._id}/reassign`, { to, reason }); say("Task moved."); load(); } catch (e) { say(e.message); } };
+  const reassign = async t => { const v = await window.ask({ title: "Give this task to someone else", ok: "Give task", fields: [{ key: "to", label: "Who should do it", options: people.filter(p => p !== user.name) }, { key: "reason", label: "Why", placeholder: "On leave today" }] }); if (!v || !v.to) return; const { to, reason } = v; try { await api(`/tasks/${t._id}/reassign`, { to, reason }); say("Task moved."); setOpen(null); load(); } catch (e) { say(e.message); } };
   const undo = async () => { try { await api(`/tasks/${last}/undo`, {}); say("Undone."); load(); } catch (e) { say(e.message); } setLast(null); };
   const bar = last && <div className="toast">{tr("Task done. ")}<button className="ghost" onClick={undo}>{tr("Undo")}</button></div>; useEffect(() => { load(); api("/people").then(setPeople); }, [me]);
+  const pick = t => { setOpen(t._id); setAns({}); setTicks([]); setPlan({}); };
   const done = async t => { try { await api(`/tasks/${t._id}/done`, { answers: ans, checklist: ticks, plan: { ...plan, due: plan.due ? new Date(plan.due).toISOString() : undefined } }); say("Done. Next task is ready."); setLast(t._id); setTimeout(() => setLast(null), 10000); setOpen(null); setPlan({}); setAns({}); setTicks([]); load(); } catch (e) { say(e.message); } };
   if (!me) return <Empty line="Type your name on the left to see your tasks." />;
   if (!list.length) return <>{bar}<Empty line={tr("Nothing to do right now. New tasks show up here.")} /></>;
-  return <>{bar}<h2>{tr("My tasks")}</h2><div className="list">{list.map(t => { const [w, c] = when(t.plannedAt), o = open === t._id; return <article key={t._id} className={`card ${c}`}>
-    <div className="row"><div><b>{t.stepName}</b><small>{t.itemTitle} · {t.code}</small>{t.notes && <p className="note">📝 {t.notes}</p>}</div><span className={`tag ${c}`}>{c === "late" ? "❌" : c === "soon" ? "⏰" : "✅"} {w}</span></div>
-    {!o && <button className="big" onClick={() => setOpen(t._id)}>{tr("Open task")}</button>}{!o && user.permissions.reassign && <button className="ghost" onClick={() => reassign(t)}>{tr("Give to someone else")}</button>}
-    {o && <div className="form">{(t.step.checklist || []).map(c => <label key={c} className="chk"><input type="checkbox" checked={ticks.includes(c)} onChange={e => setTicks(e.target.checked ? [...ticks, c] : ticks.filter(x => x !== c))} />{c}</label>)}
-      {(t.step.fields || []).map(f => <Field key={f.label} f={f} v={ans[f.label]} on={v => setAns({ ...ans, [f.label]: v })} vals={{ ...t.data, ...ans }} />)}
-      {t.step.planNext && <fieldset><legend>{tr("What happens next")}</legend><label>{tr("When it is due")}<input type="datetime-local" onChange={e => setPlan({ ...plan, due: e.target.value })} /></label>
-        <label>{tr("Who does it")}<select onChange={e => setPlan({ ...plan, doer: e.target.value })}><option value="">{tr("Usual person")}</option>{people.map(p => <option key={p}>{p}</option>)}</select></label>
-        <label>{tr("Note for the next person")}<input placeholder="Call after 3 pm" onChange={e => setPlan({ ...plan, notes: e.target.value })} /></label></fieldset>}
-      <button className="big go" onClick={() => done(t)}>{t.step.fields?.length ? tr("Done + fill details") : tr("Mark done")}</button></div>}</article>; })}</div></>;
+  const g = { late: [], soon: [], ok: [] }; list.forEach(t => g[when(t.plannedAt)[1]].push(t)); const t = list.find(x => x._id === open);
+  return <>{bar}<div className="pagehead"><h2>{tr("My tasks")}</h2><span className="grow" /><span className="chips"><b className={g.late.length ? "lateTxt" : ""}>{g.late.length}</b> late · <b>{g.soon.length}</b> due soon · <b>{g.ok.length}</b> coming up</span></div>
+    <div className={`split ${t ? "open" : ""}`}><div className="kan three">{COLS.map(([k, label, ic]) => <section key={k} className={`kcol ${k}`}><header><span className="khead static"><span><b>{ic} {label}</b></span></span><span className="count">{g[k].length}</span></header>
+      <div className="kbody">{!g[k].length && <div className="kempty">Nothing here</div>}{g[k].map(x => { const [w, c] = when(x.plannedAt); return <article key={x._id} className={`kcard task ${c} ${open === x._id ? "sel" : ""}`}>
+        <b>{x.stepName}</b><small>{x.itemTitle} · {x.code}</small>{x.notes && <p className="note">📝 {x.notes}</p>}<span className={`tag ${c}`}>{w}</span>
+        <div className="row"><button className="big inline" onClick={() => pick(x)}>{tr("Open task")}</button>{user.permissions.reassign && <button className="ghost" onClick={() => reassign(x)}>{tr("Give to someone else")}</button>}</div></article>; })}</div></section>)}</div>
+      {t && <div role="complementary" className="drawer" aria-label={t.stepName}><div className="row"><div><h3>{t.stepName}</h3><small>{t.itemTitle} · {t.code}</small></div><button className="ix" aria-label="Close" onClick={() => setOpen(null)}>×</button></div>
+        <div className="form">{(t.step.checklist || []).map(c => <label key={c} className="chk"><input type="checkbox" checked={ticks.includes(c)} onChange={e => setTicks(e.target.checked ? [...ticks, c] : ticks.filter(x => x !== c))} />{c}</label>)}
+          {(t.step.fields || []).map(f => <Field key={f.label} f={f} v={ans[f.label]} on={v => setAns({ ...ans, [f.label]: v })} vals={{ ...t.data, ...ans }} />)}
+          {t.step.planNext && <fieldset><legend>{tr("What happens next")}</legend><label>{tr("When it is due")}<input type="datetime-local" onChange={e => setPlan({ ...plan, due: e.target.value })} /></label>
+            <label>{tr("Who does it")}<select onChange={e => setPlan({ ...plan, doer: e.target.value })}><option value="">{tr("Usual person")}</option>{people.map(p => <option key={p}>{p}</option>)}</select></label>
+            <label>{tr("Note for the next person")}<input placeholder="Call after 3 pm" onChange={e => setPlan({ ...plan, notes: e.target.value })} /></label></fieldset>}
+          <button className="big go" onClick={() => done(t)}>{t.step.fields?.length ? tr("Done + fill details") : tr("Mark done")}</button></div></div>}</div></>;
 }
+
 function Home() {
   const [d, setD] = useState(null), [r, setR] = useState("week");
   useEffect(() => { const n = new Date(), f = new Date(n); r === "today" ? f.setHours(0, 0, 0, 0) : f.setDate(n.getDate() - 7); api("/dashboard?from=" + f.toISOString()).then(setD); }, [r]);
@@ -63,62 +70,130 @@ function Home() {
     <table><thead><tr><th>Person</th><th>{tr("Due")}</th><th>{tr("On time ✅")}</th><th>Late ❌</th><th>Still open</th><th>{tr("On-time %")}</th><th>Avg delay</th></tr></thead>
       <tbody>{d.rows.map(m => <tr key={m.member}><td><b>{m.member}</b></td><td>{m.due}</td><td>{m.onTime}</td><td>{m.late}</td><td>{m.overdue}</td><td><i className="bar"><u style={{ width: m.pct + "%" }} /></i>{m.pct}%</td><td>{m.avgDelay} min</td></tr>)}</tbody></table></>;
 }
+const OPS = [["equals", "is"], ["not_equals", "is not"], ["contains", "contains"], ["greater", "is more than"], ["less", "is less than"], ["empty", "is empty"], ["not_empty", "is filled in"]];
+const FTYPES = [["text", "Short text"], ["long", "Long text"], ["number", "Number"], ["amount", "Amount (₹)"], ["date", "Date"], ["datetime", "Date and time"], ["yesno", "Yes / No"], ["dropdown", "Dropdown"], ["rating", "Rating 1–5"], ["phone", "Phone"], ["email", "Email"], ["url", "Link"], ["file", "File"], ["image", "Image"], ["pdf", "PDF"], ["calc", "Worked out for them"]];
+const FT = Object.fromEntries(FTYPES);
+const UNITS = [["", "Flow default"], ["minutes", "Minutes"], ["hours", "Working hours"], ["days", "Working days"], ["fixed", "Set time on the Nth working day"], ["date", "After a date detail"]];
+const blankStep = () => ({ name: "", doer: "", tatValue: "", tatUnit: "", ca: [], fa: [] });
+const newField = () => ({ label: "", type: "text", opts: "", formula: "", required: false, save: false });
+const tatText = (s, df) => { const v = s.tatValue === "" || s.tatValue == null ? df?.tatValue : s.tatValue, u = s.tatUnit || df?.tatUnit || "hours"; if (v == null || v === "") return "Time not set"; if (u === "fixed") return `Working day ${v} at ${s.tatTime || "11:00"}`; if (u === "date") return `${v} working days after ${s.tatField || "a date"}`; const nm = { minutes: "minute", hours: "working hour", days: "working day" }[u] || u; return `${v} ${nm}${+v === 1 ? "" : "s"}`; };
+const renum = (steps, map) => steps.map(s => { if (!s.jg || s.jg === "end") return s; const y = map(+s.jg); return { ...s, jg: y > 0 ? String(y) : "end" }; });
+const initials = n => (n || "?").split(/\s+/).map(x => x[0]).slice(0, 2).join("").toUpperCase();
+
+function TaskEditor({ s, i, f, n, setS, del, people }) {
+  const fa = s.fa || [], ca = s.ca || [], setFld = (k, o) => setS(i, { fa: fa.map((z, j) => j === k ? { ...z, ...o } : z) }), labels = fa.map(z => z.label).filter(Boolean);
+  return <div className="drawer-body">
+    <div className="sec"><label>What needs to be done<input autoFocus placeholder="Pack the order" value={s.name} onChange={e => setS(i, { name: e.target.value })} /></label>
+      <label>Who does it<input list="ppl" placeholder={f.df?.doer ? `${f.df.doer} (flow default)` : "Rahul"} value={s.doer} onChange={e => setS(i, { doer: e.target.value })} /></label></div>
+    <div className="sec"><h4>How long they get</h4>
+      <div className="two"><input type="number" min="0" aria-label="Time to finish" placeholder={f.df?.tatValue ?? ""} value={s.tatValue ?? ""} onChange={e => setS(i, { tatValue: e.target.value === "" ? "" : +e.target.value })} />
+        <select aria-label="Unit" value={s.tatUnit || ""} onChange={e => setS(i, { tatUnit: e.target.value })}>{UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+      {s.tatUnit === "fixed" && <label>At what time<input type="time" value={s.tatTime || "11:00"} onChange={e => setS(i, { tatTime: e.target.value })} /></label>}
+      {s.tatUnit === "date" && <label>Which date detail<input placeholder="Delivery date" value={s.tatField || ""} onChange={e => setS(i, { tatField: e.target.value })} /></label>}
+      <label>Count the time from<select value={s.sf || ""} onChange={e => setS(i, { sf: e.target.value })}><option value="">Flow default</option><option value="actual">When the last task was done</option><option value="planned">When the last task was due</option><option value="trigger">When the item started</option></select></label></div>
+    <div className="sec"><h4>Checklist</h4><p className="hint">Tick-boxes the person confirms before finishing.</p>
+      {ca.map((c, k) => <div key={k} className="rowx slim"><input aria-label={`Checklist item ${k + 1}`} placeholder="Amount matches" value={c} onChange={e => setS(i, { ca: ca.map((x, j) => j === k ? e.target.value.replace(/,/g, "") : x) })} /><button className="ix" aria-label="Remove checklist item" onClick={() => setS(i, { ca: ca.filter((_, j) => j !== k) })}>×</button></div>)}
+      <button className="ghost" onClick={() => setS(i, { ca: [...ca, ""] })}>+ Add checklist item</button></div>
+    <div className="sec"><h4>Details they fill in</h4><p className="hint">Questions the person answers when finishing this task.</p>
+      {fa.map((z, k) => <div key={k} className="rowx"><div className="rowx slim"><input aria-label={`Detail ${k + 1} name`} placeholder="Courier name" value={z.label} onChange={e => setFld(k, { label: e.target.value.replace(/[,():*^]/g, "") })} /><button className="ix" aria-label="Remove detail" onClick={() => setS(i, { fa: fa.filter((_, j) => j !== k) })}>×</button></div>
+        <select aria-label="Answer type" value={z.type} onChange={e => setFld(k, { type: e.target.value })}>{FTYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        {z.type === "dropdown" && <input aria-label="Choices" placeholder="Choices, separated by commas: DTDC, Delhivery" value={z.opts} onChange={e => setFld(k, { opts: e.target.value.replace(/[()]/g, "") })} />}
+        {z.type === "calc" && <input aria-label="Formula" placeholder="Amount-Paid" value={z.formula} onChange={e => setFld(k, { formula: e.target.value })} />}
+        <div className="opts">{z.type !== "calc" && <label className="chk"><input type="checkbox" checked={z.required} onChange={e => setFld(k, { required: e.target.checked })} />Must fill</label>}<label className="chk"><input type="checkbox" checked={z.save} onChange={e => setFld(k, { save: e.target.checked })} />Keep on item</label></div></div>)}
+      <button className="ghost" onClick={() => setS(i, { fa: [...fa, newField()] })}>+ Add detail</button></div>
+    <div className="sec"><h4>After this task</h4>
+      <label className="chk"><input type="checkbox" checked={!!s.pn} onChange={e => setS(i, { pn: e.target.checked })} />Let the person set the next task's due time, doer and note</label>
+      <p className="hint">Optional rule: skip ahead or start another flow depending on an answer.</p>
+      <label>If this detail<input list={`dl${i}`} placeholder="Payment verified" value={s.jf || ""} onChange={e => setS(i, { jf: e.target.value })} /><datalist id={`dl${i}`}>{labels.map(l => <option key={l} value={l} />)}</datalist></label>
+      {s.jf && <><div className="two2"><select aria-label="Condition" value={s.jo || "equals"} onChange={e => setS(i, { jo: e.target.value })}>{OPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        {!["empty", "not_empty"].includes(s.jo) && <input aria-label="Value" placeholder="No" value={s.jv || ""} onChange={e => setS(i, { jv: e.target.value })} />}</div>
+        <label>then<select value={s.jg || "end"} onChange={e => setS(i, { jg: e.target.value })}><option value="end">Finish the item</option>{f.steps.map((x, k) => k !== i && <option key={k} value={k + 1}>Go to task {k + 1}{x.name ? ": " + x.name : ""}</option>)}</select></label>
+        <label>and also start flow with code<input placeholder="PI" maxLength={4} value={s.js || ""} onChange={e => setS(i, { js: e.target.value.toUpperCase() })} /></label></>}</div>
+    {n > 1 && <button className="ghost danger" onClick={() => del(i)}>Remove this task</button>}</div>;
+}
+
+function FlowSettings({ f, setF, cfg, flows, eid }) {
+  const setDf = o => setF({ ...f, df: { ...f.df, ...o } }), setNotify = (k, v) => setDf({ notify: { ...f.df?.notify, [k]: v } });
+  return <div className="drawer-body">
+    <div className="sec"><label>What do you call each item<input placeholder="Order, Lead, Student…" value={f.itemName || ""} onChange={e => setF({ ...f, itemName: e.target.value })} /></label>
+      <label>Business<select value={f.bz || ""} onChange={e => setF({ ...f, bz: e.target.value })}><option value="">None</option>{cfg.businesses.map(b => <option key={b}>{b}</option>)}</select></label>
+      <label>This is a sub-flow of<select value={f.pf || ""} onChange={e => setF({ ...f, pf: e.target.value })}><option value="">Nothing (main flow)</option>{flows.filter(x => x._id !== eid).map(x => <option key={x._id} value={x._id}>{x.name}</option>)}</select></label></div>
+    <div className="sec"><h4>Defaults for every task</h4><p className="hint">Used wherever a task leaves its own person or time empty.</p>
+      <label>Usual person<input placeholder="Rahul" value={f.df?.doer || ""} onChange={e => setDf({ doer: e.target.value })} /></label>
+      <label>Usual time to finish<span className="two"><input type="number" value={f.df?.tatValue ?? ""} onChange={e => setDf({ tatValue: e.target.value === "" ? undefined : +e.target.value })} /><select value={f.df?.tatUnit || "hours"} onChange={e => setDf({ tatUnit: e.target.value })}><option value="minutes">minutes</option><option value="hours">working hours</option><option value="days">working days</option></select></span></label>
+      <label>Count the time from<select value={f.df?.startFrom || ""} onChange={e => setDf({ startFrom: e.target.value })}><option value="">Company default</option><option value="actual">When the last task was done</option><option value="planned">When the last task was due</option><option value="trigger">When the item started</option></select></label></div>
+    <div className="sec"><h4>Reminders</h4>
+      <label>Remind this many minutes before due<input type="number" placeholder="60" value={f.df?.reminderMinutes ?? ""} onChange={e => setDf({ reminderMinutes: e.target.value === "" ? undefined : +e.target.value })} /></label>
+      {[["assigned", "Tell people when a task is assigned"], ["reminder", "Send reminders"], ["overdue", "Send late alerts"]].map(([k, l]) => <label key={k} className="chk"><input type="checkbox" checked={f.df?.notify?.[k] !== false} onChange={e => setNotify(k, e.target.checked)} />{l}</label>)}</div>
+    <div className="sec"><h4>Days off</h4><label className="chk"><input type="checkbox" checked={f.ugh !== false} onChange={e => setF({ ...f, ugh: e.target.checked })} />Skip company holidays</label>
+      <label>Extra days off for this flow<input placeholder="2026-12-25, 2027-01-26" value={f.xh || ""} onChange={e => setF({ ...f, xh: e.target.value })} /></label></div>
+    <div className="sec"><h4>When the flow ends</h4><label>When all tasks finish, start flow with code<input placeholder="DI" maxLength={4} value={f.onEndFlow || ""} onChange={e => setF({ ...f, onEndFlow: e.target.value.toUpperCase() })} /></label>
+      <label className="chk"><input type="checkbox" checked={f.cis !== false} onChange={e => setF({ ...f, cis: e.target.checked })} />Count this flow in scores (turn off for practice)</label></div>
+    <div className="sec"><h4>Start from another app (admins)</h4>
+      <label>Match their names to your details, one per line<textarea rows={4} placeholder={"customer.name=Customer Name\norder_id=Order ID"} value={f.mt || ""} onChange={e => setF({ ...f, mt: e.target.value })} /></label>
+      <label>Item name<input placeholder="{Customer Name} - {Order ID}" value={f.tf || ""} onChange={e => setF({ ...f, tf: e.target.value })} /></label>
+      <label>Block duplicates using this detail<input placeholder="payment_id" value={f.dd || ""} onChange={e => setF({ ...f, dd: e.target.value })} /></label></div></div>;
+}
+
+function FlowBuilder({ f, setF, eid, cfg, flows, onSave, onBack }) {
+  const [sel, setSel] = useState(0), [drag, setDrag] = useState(null), [people, setPeople] = useState([]), n = f.steps.length;
+  useEffect(() => { api("/people").then(setPeople).catch(() => {}); }, []);
+  const setS = (i, o) => setF({ ...f, steps: f.steps.map((s, j) => j === i ? { ...s, ...o } : s) });
+  const reorder = (from, to) => { if (from === to || to < 0 || to >= n) return; const order = f.steps.map((_, k) => k), [m] = order.splice(from, 1); order.splice(to, 0, m); setF({ ...f, steps: renum(order.map(k => f.steps[k]), x => order.indexOf(x - 1) + 1) }); setSel(to); };
+  const add = () => { setF({ ...f, steps: [...f.steps, blankStep()] }); setSel(n); };
+  const del = i => { setF({ ...f, steps: renum(f.steps.filter((_, j) => j !== i), x => x === i + 1 ? 0 : x > i + 1 ? x - 1 : x) }); setSel(Math.max(0, i - 1)); };
+  const open = sel !== null, tname = FT;
+  return <><datalist id="ppl">{people.map(p => <option key={p} value={p} />)}</datalist>
+    <div className="pagehead"><button className="ghost" onClick={onBack}>← All flows</button>
+      <input className="titlein" aria-label="Flow name" placeholder="Name this flow, e.g. New orders" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
+      <input className="codein" aria-label="Short code" placeholder="Code" maxLength={4} disabled={!!eid} value={f.code} onChange={e => setF({ ...f, code: e.target.value.toUpperCase() })} />
+      <span className="grow" /><button className={`ghost ${sel === "settings" ? "on" : ""}`} onClick={() => setSel(sel === "settings" ? null : "settings")}>Flow settings</button><button className="big go inline" onClick={onSave}>{eid ? "Save changes" : "Create flow"}</button></div>
+    <p className="hint top">Each column is one task, in the order it happens. Click a task to edit it, drag the header (or use ‹ ›) to change the order. {eid ? "Changes apply to new items only." : ""}</p>
+    <div className={`split ${open ? "open" : ""}`}>
+      <div className="kan">{f.steps.map((s, i) => { const doer = s.doer || f.df?.doer;
+        return <section key={i} className={`kcol ${sel === i ? "sel" : ""} ${drag === i ? "dragging" : ""}`} onDragOver={e => drag !== null && e.preventDefault()} onDrop={e => { e.preventDefault(); drag !== null && reorder(drag, i); setDrag(null); }}>
+          <header draggable onDragStart={e => { setDrag(i); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); }} onDragEnd={() => setDrag(null)}>
+            <button className="khead" onClick={() => setSel(i)}><span className="num">{i + 1}</span><span><b>{s.name || "Untitled task"}</b><small>{doer || "No one assigned yet"}</small></span></button>
+            <span className="mvs"><button className="ix" aria-label="Move task earlier" disabled={i === 0} onClick={() => reorder(i, i - 1)}>‹</button><button className="ix" aria-label="Move task later" disabled={i === n - 1} onClick={() => reorder(i, i + 1)}>›</button></span></header>
+          <div className="kbody">
+            <div className="kcard meta" onClick={() => setSel(i)}><span>👤 {doer || "Not set"}</span><span>⏱ {tatText(s, f.df)}</span></div>
+            {(s.ca || []).filter(Boolean).map((c, k) => <div key={"c" + k} className="kcard chk" onClick={() => setSel(i)}>☑ {c}</div>)}
+            {(s.fa || []).filter(z => z.label).map((z, k) => <div key={"f" + k} className="kcard fld" onClick={() => setSel(i)}><b>{z.label}</b><small>{tname[z.type]}{z.required ? " · must fill" : ""}{z.save ? " · kept on item" : ""}</small></div>)}
+            {s.jf && <div className="kcard jump" onClick={() => setSel(i)}>If <b>{s.jf}</b> {OPS.find(o => o[0] === (s.jo || "equals"))[1]} {s.jv || ""} → {!s.jg || s.jg === "end" ? "finish item" : `task ${s.jg}`}{s.js ? ` + start ${s.js}` : ""}</div>}
+            <button className="kadd" onClick={() => setSel(i)}>Edit task</button></div></section>; })}
+        {n < 7 && <button className="kcol add" onClick={add}><span>+</span>Add a task<small>{7 - n} more allowed</small></button>}</div>
+      {open && <div role="complementary" className="drawer" aria-label={sel === "settings" ? "Flow settings" : `Task ${sel + 1}`}>
+        <div className="row"><h3>{sel === "settings" ? "Flow settings" : `Task ${sel + 1}${f.steps[sel]?.name ? ": " + f.steps[sel].name : ""}`}</h3><button className="ix" aria-label="Close" onClick={() => setSel(null)}>×</button></div>
+        {sel === "settings" ? <FlowSettings f={f} setF={setF} cfg={cfg} flows={flows} eid={eid} /> : f.steps[sel] && <TaskEditor s={f.steps[sel]} i={sel} f={f} n={n} setS={setS} del={del} people={people} />}</div>}</div></>;
+}
+
 function Flows({ say }) {
-  const blank = { name: "", doer: "", tatValue: "", tatUnit: "" };
-  const [flows, setFlows] = useState([]), [cfg, setCfg] = useState({ businesses: [], departments: [] }), [mk, setMk] = useState(false), [eid, setEid] = useState(null), [f, setF] = useState({ name: "", code: "", itemName: "Order", steps: [{ ...blank }] });
+  const newF = () => ({ name: "", code: "", itemName: "Order", steps: [blankStep()] });
+  const [flows, setFlows] = useState([]), [cfg, setCfg] = useState({ businesses: [], departments: [] }), [mk, setMk] = useState(false), [eid, setEid] = useState(null), [f, setF] = useState(newF());
   const load = () => api("/flows").then(setFlows); useEffect(() => { load(); api("/settings").then(setCfg); }, []);
   const fromTemplate = async () => { const ts = await api("/templates");
     const v = await window.ask({ title: "Start from a template", text: ts.map(t => `${t.name}: ${t.description}`).join("  ·  "), ok: "Create flow", fields: [{ key: "t", label: "Template", options: ts.map(t => t.name) }, { key: "name", label: "Name of your flow", placeholder: "New orders" }, { key: "code", label: "Short code (2–4 letters)", placeholder: "NO" }] });
-    if (!v?.t) return; try { await api("/flows/from-template", { id: ts.find(t => t.name === v.t).id, name: v.name, code: v.code }); say("Flow created. Press Edit to set who does each task."); load(); } catch (e) { say(e.message); } };
+    if (!v?.t) return; try { await api("/flows/from-template", { id: ts.find(t => t.name === v.t).id, name: v.name, code: v.code }); say("Flow created. Open it to set who does each task."); load(); } catch (e) { say(e.message); } };
   const copy = async x => { const v = await window.ask({ title: `Copy ${x.name}`, ok: "Make a copy", fields: [{ key: "name", label: "Name of the copy", value: x.name + " copy" }, { key: "code", label: "Short code (2–4 letters)", placeholder: "NO2" }] });
     if (v) try { await api(`/flows/${x._id}/duplicate`, v); say("Copy created."); load(); } catch (e) { say(e.message); } };
   const edit = x => { const j = s => s.jumps?.[0] || {}; setEid(x._id); setF({ name: x.name, code: x.code, itemName: x.itemName, onEndFlow: x.onEndFlow, ugh: x.useGlobalHolidays !== false, cis: x.countsInScores !== false, df: x.defaults || {}, tf: x.titleFormat, mt: (x.fieldMap || []).map(m => `${m.from}=${m.to}`).join("\n"), bz: x.business, pf: x.parent, dd: x.dedupeField, xh: (x.extraHolidays || []).join(", "),
-    steps: x.steps.map(s => ({ name: s.name, doer: s.doer, tatValue: s.tatValue, tatUnit: s.tatUnit, tatTime: s.tatTime, tatField: s.tatField, sf: s.startFrom, pn: s.planNext, cl: (s.checklist || []).join(", "), fl: (s.fields || []).map(showField).join(", "), jf: j(s).field, jo: j(s).op, jv: j(s).value, jg: j(s).goto, js: j(s).startFlow })) }); setMk(true); };
+    steps: x.steps.map(s => ({ name: s.name, doer: s.doer || "", tatValue: s.tatValue ?? "", tatUnit: s.tatUnit || "", tatTime: s.tatTime, tatField: s.tatField, sf: s.startFrom, pn: s.planNext, ca: [...(s.checklist || [])],
+      fa: (s.fields || []).map(z => ({ label: z.label, type: z.type || "text", opts: (z.options || []).join(", "), formula: z.formula || "", required: !!z.required, save: !!z.save })), jf: j(s).field, jo: j(s).op, jv: j(s).value, jg: j(s).goto, js: j(s).startFlow })) }); setMk(true); };
   const clean = s => ({ name: s.name, doer: s.doer, tatValue: s.tatValue === "" ? undefined : s.tatValue, tatUnit: s.tatUnit || undefined, startFrom: s.sf || undefined,
-    tatTime: s.tatTime, tatField: s.tatField, planNext: !!s.pn, checklist: (s.cl || "").split(",").map(x => x.trim()).filter(Boolean),
-    fields: (s.fl || "").match(/[^,()]+(\([^)]*\))?/g)?.map(parseField).filter(f => f.label) || [],
+    tatTime: s.tatTime, tatField: s.tatField, planNext: !!s.pn, checklist: (s.ca || []).map(x => x.trim()).filter(Boolean),
+    fields: (s.fa || []).filter(z => z.label.trim()).map(z => ({ label: z.label.trim(), type: z.type, options: z.type === "dropdown" ? z.opts.split(",").map(x => x.trim()).filter(Boolean) : [], formula: z.type === "calc" ? z.formula : undefined, required: z.type !== "calc" && !!z.required, save: !!z.save })),
     jumps: s.jf ? [{ field: s.jf, op: s.jo || "equals", value: s.jv, goto: s.jg || "end", startFlow: s.js }] : [] });
   const save = async () => { try { await api(eid ? `/flows/${eid}/edit` : "/flows", { ...f, defaults: f.df || {}, titleFormat: f.tf, fieldMap: (f.mt || "").split("\n").map(l => l.split("=")).filter(p => p[0]?.trim() && p[1]?.trim()).map(p => ({ from: p[0].trim(), to: p.slice(1).join("=").trim() })), business: f.bz, parent: f.pf || undefined, countsInScores: f.cis !== false, dedupeField: f.dd, useGlobalHolidays: f.ugh !== false, extraHolidays: (f.xh || "").split(",").map(x => x.trim()).filter(Boolean), steps: f.steps.map(clean) }); say(eid ? "Saved. Changes apply to new items." : "Flow created."); setEid(null); setMk(false); load(); } catch (e) { say(e.message); } };
-  const setDf = o => setF({ ...f, df: { ...f.df, ...o } }), setNotify = (k, v) => setDf({ notify: { ...f.df?.notify, [k]: v } });
-  const setS = (i, k, v) => setF({ ...f, steps: f.steps.map((s, j) => j === i ? { ...s, [k]: v } : s) });
   const start = async fl => { const v = await window.ask({ title: `Add ${fl.itemName.toLowerCase()}`, ok: "Add", fields: [{ key: "title", label: "Name", placeholder: "Priya - 1042" }] }); const title = v?.title; if (title) { await api(`/flows/${fl._id}/items`, { title }); say(`${fl.itemName} started.`); } };
-  if (mk) return <><h2>{eid ? "Edit flow" : "Create flow"}</h2><div className="form wide">
-    <label>Flow name<input placeholder="New orders" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
-    <label>Short code (2–4 letters)<input placeholder="NO" maxLength={4} disabled={!!eid} value={f.code} onChange={e => setF({ ...f, code: e.target.value.toUpperCase() })} /></label>
-    {f.steps.map((s, i) => <fieldset key={i}><legend>Task {i + 1}</legend>
-      <label>What to do<input placeholder="Pack the order" value={s.name} onChange={e => setS(i, "name", e.target.value)} /></label>
-      <label>{tr("Who does it")}<input placeholder={f.df?.doer ? `${f.df.doer} (flow default)` : "Rahul"} value={s.doer} onChange={e => setS(i, "doer", e.target.value)} /></label>
-      <label>Time to finish<span className="two"><input type="number" placeholder={f.df?.tatValue ?? ""} value={s.tatValue ?? ""} onChange={e => setS(i, "tatValue", e.target.value === "" ? "" : +e.target.value)} />
-        <select value={s.tatUnit} onChange={e => setS(i, "tatUnit", e.target.value)}><option value="">Flow default</option><option value="minutes">minutes</option><option value="hours">working hours</option><option value="days">working days</option><option value="fixed">set time, Nth working day</option><option value="date">from a date detail</option></select></span></label>
-      {s.tatUnit === "fixed" && <label>At what time<input type="time" value={s.tatTime || "11:00"} onChange={e => setS(i, "tatTime", e.target.value)} /></label>}
-      {s.tatUnit === "date" && <label>Which date detail (number above = working days after it)<input placeholder="Delivery date" value={s.tatField || ""} onChange={e => setS(i, "tatField", e.target.value)} /></label>}<details><summary>More options</summary>
-        <label>Checklist (comma separated)<input placeholder="Amount matches, Details complete" value={s.cl || ""} onChange={e => setS(i, "cl", e.target.value)} /></label>
-        <label>Details to fill (type after : · * required · ^ save to item · Balance:calc(Amount-Paid))<input placeholder="Payment verified:yesno*, Amount:amount*, Courier:dropdown(DTDC|Delhivery), Delivery date:date^" value={s.fl || ""} onChange={e => setS(i, "fl", e.target.value)} /></label>
-        <label>If this detail…<input placeholder="Payment verified" value={s.jf || ""} onChange={e => setS(i, "jf", e.target.value)} /></label>
-        <label>…is<select value={s.jo || "equals"} onChange={e => setS(i, "jo", e.target.value)}>{["equals", "not_equals", "contains", "greater", "less", "empty", "not_empty"].map(o => <option key={o}>{o}</option>)}</select></label>
-        <label>…this value<input placeholder="No" value={s.jv || ""} onChange={e => setS(i, "jv", e.target.value)} /></label>
-        <label>…then go to task number (or "end")<input placeholder="end" value={s.jg || ""} onChange={e => setS(i, "jg", e.target.value)} /></label>
-        <label>…and start flow with code<input placeholder="PI" value={s.js || ""} onChange={e => setS(i, "js", e.target.value.toUpperCase())} /></label>
-        <label>Time starts from<select value={s.sf || ""} onChange={e => setS(i, "sf", e.target.value)}><option value="">Flow default</option><option value="actual">When the last task was done</option><option value="planned">When the last task was due</option><option value="trigger">When the item started</option></select></label>
-        <label className="chk"><input type="checkbox" checked={!!s.pn} onChange={e => setS(i, "pn", e.target.checked)} />Let the person set the next task's due time, doer and note</label></details></fieldset>)}
-    <label className="chk"><input type="checkbox" checked={f.ugh !== false} onChange={e => setF({ ...f, ugh: e.target.checked })} />Skip company holidays</label><label>Extra days off for this flow<input placeholder="2026-12-25, 2027-01-26" value={f.xh || ""} onChange={e => setF({ ...f, xh: e.target.value })} /></label>
-    <label>Business<select value={f.bz || ""} onChange={e => setF({ ...f, bz: e.target.value })}><option value="">None</option>{cfg.businesses.map(b => <option key={b}>{b}</option>)}</select></label><label>This is a sub-flow of<select value={f.pf || ""} onChange={e => setF({ ...f, pf: e.target.value })}><option value="">Nothing (main flow)</option>{flows.filter(x => x._id !== eid).map(x => <option key={x._id} value={x._id}>{x.name}</option>)}</select></label>
-    <details><summary>Settings for this flow</summary>
-      <label>Usual person for tasks<input placeholder="Rahul" value={f.df?.doer || ""} onChange={e => setDf({ doer: e.target.value })} /></label>
-      <label>Usual time to finish<span className="two"><input type="number" value={f.df?.tatValue ?? ""} onChange={e => setDf({ tatValue: e.target.value === "" ? undefined : +e.target.value })} />
-        <select value={f.df?.tatUnit || "hours"} onChange={e => setDf({ tatUnit: e.target.value })}><option value="minutes">minutes</option><option value="hours">working hours</option><option value="days">working days</option></select></span></label>
-      <label>Time starts from<select value={f.df?.startFrom || ""} onChange={e => setDf({ startFrom: e.target.value })}><option value="">Company default</option><option value="actual">When the last task was done</option><option value="planned">When the last task was due</option><option value="trigger">When the item started</option></select></label>
-      <label>Remind this many minutes before due<input type="number" placeholder="60" value={f.df?.reminderMinutes ?? ""} onChange={e => setDf({ reminderMinutes: e.target.value === "" ? undefined : +e.target.value })} /></label>
-      {[["assigned", "Tell people when a task is assigned"], ["reminder", "Send reminders"], ["overdue", "Send late alerts"]].map(([k, l]) => <label key={k} className="chk"><input type="checkbox" checked={f.df?.notify?.[k] !== false} onChange={e => setNotify(k, e.target.checked)} />{l}</label>)}</details>
-    <details><summary>Start from another app (admins)</summary><label>Match their names to your details (one per line: theirName=Your detail)<textarea rows={4} placeholder={"customer.name=Customer Name\norder_id=Order ID"} value={f.mt || ""} onChange={e => setF({ ...f, mt: e.target.value })} /></label>
-      <label>Item name<input placeholder="{Customer Name} - {Order ID}" value={f.tf || ""} onChange={e => setF({ ...f, tf: e.target.value })} /></label></details>
-    <label className="chk"><input type="checkbox" checked={f.cis !== false} onChange={e => setF({ ...f, cis: e.target.checked })} />Count this flow in scores (turn off for practice)</label><label>Block duplicates using this detail<input placeholder="payment_id" value={f.dd || ""} onChange={e => setF({ ...f, dd: e.target.value })} /></label>
-    <label>When all tasks finish, start flow with code<input placeholder="DI" value={f.onEndFlow || ""} onChange={e => setF({ ...f, onEndFlow: e.target.value.toUpperCase() })} /></label>
-    {f.steps.length < 7 && <button className="ghost" onClick={() => setF({ ...f, steps: [...f.steps, { ...blank }] })}>Add a task</button>}
-    <button className="big go" onClick={save}>Create flow</button></div></>;
-  return <><div className="row"><h2>Flows</h2><button className="big" onClick={() => { setEid(null); setF({ name: "", code: "", itemName: "Order", steps: [{ ...blank }] }); setMk(true); }}>Create new flow</button><button className="ghost" onClick={fromTemplate}>Start from a template</button></div>
-    {!flows.length ? <Empty line="No flows yet. Create your first flow." /> : <div className="list">{flows.map(x => <article className="card" key={x._id}><div className="row"><div><b>{x.name}</b><small>{x.code} · {x.steps.length} tasks</small></div>{x.hook && <button className="ghost" onClick={() => edit(x)}>Edit</button>} {x.hook && <button className="ghost" onClick={() => copy(x)}>Copy</button>} <button className="ghost" onClick={() => start(x)}>Add {x.itemName.toLowerCase()}</button></div>{x.hook && <small className="hook">Start from another app (admins only): {location.origin + x.hook}</small>}</article>)}</div>}<Problems say={say} /></>;
+  if (mk) return <FlowBuilder f={f} setF={setF} eid={eid} cfg={cfg} flows={flows} onSave={save} onBack={() => { setMk(false); setEid(null); }} />;
+  return <><div className="pagehead"><h2>Flows</h2><span className="grow" /><button className="ghost" onClick={fromTemplate}>Start from a template</button><button className="big go inline" onClick={() => { setEid(null); setF(newF()); setMk(true); }}>+ Create new flow</button></div>
+    {!flows.length ? <Empty line="No flows yet. Create your first flow." /> : <div className="list">{flows.map(x => <article className="card fcard" key={x._id}>
+      <div className="row"><div><b className="fname">{x.name}</b><small>{x.code} · {x.steps.length} tasks</small></div><button className="ghost" onClick={() => start(x)}>Add {x.itemName.toLowerCase()}</button></div>
+      <ol className="pipe">{x.steps.map(s => <li key={s.no}><i>{s.no}</i><span><b>{s.name}</b><small>{s.doer || x.defaults?.doer || "No one assigned"}</small></span></li>)}</ol>
+      {x.hook && <div className="row"><button className="big inline" onClick={() => edit(x)}>Open tasks board</button><button className="ghost" onClick={() => copy(x)}>Copy flow</button></div>}
+      {x.hook && <small className="hook">Start from another app (admins only): {location.origin + x.hook}</small>}</article>)}</div>}<Problems say={say} /></>;
 }
+
 function Search({ can }) {
   const [q, setQ] = useState(""), [it, setIt] = useState(null);
   useEffect(() => { const h = async e => setIt(await api("/search?q=" + encodeURIComponent(e.detail))); window.addEventListener("openitem", h); return () => window.removeEventListener("openitem", h); }, []);
@@ -141,13 +216,17 @@ function Board() {
   useEffect(() => { api("/flows").then(f => { setFlows(f); f[0] && setId(f[0]._id); }); }, []);
   useEffect(() => { id && api("/board/" + id).then(setTasks); }, [id]);
   const fl = flows.find(f => f._id === id); if (!fl) return <Empty line="No flows yet. Create your first flow." />;
-  return <><div className="row"><h2>Step board</h2><select value={id} onChange={e => setId(e.target.value)}>{flows.map(f => <option key={f._id} value={f._id}>{f.name}</option>)}</select></div>
-    <div className="filters"><label>Person<select value={who} onChange={e => setWho(e.target.value)}><option value="">Everyone</option>{[...new Set(tasks.map(t => t.doer))].map(p => <option key={p}>{p}</option>)}</select></label>
-      <label className="chk"><input type="checkbox" checked={lateOnly} onChange={e => setLateOnly(e.target.checked)} />Late only ❌</label></div>
-    <div className="cols">{fl.steps.map(s => { const ts = tasks.filter(t => t.stepNo === s.no && (!who || t.doer === who) && (!lateOnly || new Date(t.plannedAt) < Date.now())), late = ts.filter(t => new Date(t.plannedAt) < Date.now()).length;
-      return <section key={s.no}><h3>{s.name} <small>{ts.length} waiting{late ? <b className="lateTxt"> · {late} late</b> : ""}</small></h3>
-        {ts.map(t => { const [w, c] = when(t.plannedAt); return <div key={t._id} role="button" tabIndex={0} className={`card click ${c}`} onClick={() => window.dispatchEvent(new CustomEvent("openitem", { detail: t.code }))}><b>{t.itemTitle}</b><small>{t.doer} · {w}</small></div>; })}</section>; })}</div></>;
+  const isLate = t => new Date(t.plannedAt) < Date.now(), shown = tasks.filter(t => (!who || t.doer === who) && (!lateOnly || isLate(t)));
+  return <><div className="pagehead"><h2>Step board</h2><select aria-label="Flow" value={id} onChange={e => setId(e.target.value)}>{flows.map(f => <option key={f._id} value={f._id}>{f.name}</option>)}</select><span className="grow" />
+    <select aria-label="Person" value={who} onChange={e => setWho(e.target.value)}><option value="">Everyone</option>{[...new Set(tasks.map(t => t.doer))].map(p => <option key={p}>{p}</option>)}</select>
+    <label className="chk"><input type="checkbox" checked={lateOnly} onChange={e => setLateOnly(e.target.checked)} />Late only ❌</label>
+    <span className="chips"><b>{shown.length}</b> waiting · <b className={shown.filter(isLate).length ? "lateTxt" : ""}>{shown.filter(isLate).length}</b> late</span></div>
+    <div className="kan board" style={{ gridAutoColumns: `minmax(250px,1fr)` }}>{fl.steps.map(s => { const ts = shown.filter(t => t.stepNo === s.no), late = ts.filter(isLate).length;
+      return <section key={s.no} className="kcol"><header><span className="khead static"><span className="num">{s.no}</span><span><b>{s.name}</b><small>{s.doer || fl.defaults?.doer || ""}</small></span></span><span className={`count ${late ? "bad" : ""}`} title={late ? `${late} late` : ""}>{ts.length}</span></header>
+        <div className="kbody">{!ts.length && <div className="kempty">Nothing waiting</div>}{ts.map(t => { const [w, c] = when(t.plannedAt); return <div key={t._id} role="button" tabIndex={0} className={`kcard task click ${c}`} onClick={() => window.dispatchEvent(new CustomEvent("openitem", { detail: t.code }))} onKeyDown={e => e.key === "Enter" && window.dispatchEvent(new CustomEvent("openitem", { detail: t.code }))}>
+          <b>{t.itemTitle}</b><small>{t.code}</small><div className="row"><span className="who"><i>{initials(t.doer)}</i>{t.doer}</span><span className={`tag ${c}`}>{w}</span></div></div>; })}</div></section>; })}</div></>;
 }
+
 function AskModal({ s, set }) {
   const { cfg, res, vals } = s, close = v => { res(v); set(null); }, put = (k, v) => set({ ...s, vals: { ...vals, [k]: v } });
   return <div className="modal top" onClick={() => close(null)}><div className="card form" role="dialog" aria-label={cfg.title} onClick={e => e.stopPropagation()}><h2>{tr(cfg.title)}</h2>{cfg.text && <p>{tr(cfg.text)}</p>}
